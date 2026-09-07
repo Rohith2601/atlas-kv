@@ -1,0 +1,28 @@
+app = "atlas-node1"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ID   = "node1"
+  RAFT_ADDR = "0.0.0.0:9001"
+  HTTP_ADDR = "0.0.0.0:8001"
+  PEERS     = "node1=atlas-node1.internal:9001,node2=atlas-node2.internal:9001,node3=atlas-node3.internal:9001"
+  DATA_DIR  = "/data/node1"
+
+[[services]]
+  internal_port = 8001
+  protocol      = "tcp"
+
+  [[services.ports]]
+    handlers = ["http"]
+    port     = 80
+
+  [[services.ports]]
+    handlers = ["tls", "http"]
+    port     = 443
+
+[mounts]
+  source      = "atlas_node1_data"
+  destination = "/data"

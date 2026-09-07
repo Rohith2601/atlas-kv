@@ -1,0 +1,2 @@
+# Force LF for shell scripts (must run on Linux containers)
+deploy/*.sh text eol=lf

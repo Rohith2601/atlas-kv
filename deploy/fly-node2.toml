@@ -1,0 +1,16 @@
+app = "atlas-node2"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ID   = "node2"
+  RAFT_ADDR = "0.0.0.0:9001"
+  HTTP_ADDR = "0.0.0.0:8002"
+  PEERS     = "node1=atlas-node1.internal:9001,node2=atlas-node2.internal:9001,node3=atlas-node3.internal:9001"
+  DATA_DIR  = "/data/node2"
+
+[mounts]
+  source      = "atlas_node2_data"
+  destination = "/data"
