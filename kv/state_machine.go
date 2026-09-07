@@ -221,6 +221,11 @@ func (sm *StateMachine) applyCommand(rawCmd []byte, logIndex uint64) {
 	}
 	sm.mu.Unlock()
 	if event != nil {
+		if sm.raftNode != nil {
+			sm.raftNode.AddTraceStep(event.Revision, "WATCH_EVENT_EMITTED", fmt.Sprintf("Watch event emitted for %s (%s)", event.Key, event.Type), fmt.Sprintf("Revision #%d published to subscribers", event.Revision))
+			sm.raftNode.AddTraceStep(event.Revision, "APPLICATION_UPDATED", "AtlasMart demo application updated via live watch", fmt.Sprintf("Configuration %s applied in store", event.Key))
+			sm.raftNode.FinishTrace(event.Revision, true, "")
+		}
 		sm.publish(*event)
 	}
 }

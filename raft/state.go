@@ -191,6 +191,38 @@ type PropResult struct {
 }
 
 // ---------------------------------------------------------------------------
+// Raft Operation Timeline Tracing
+// ---------------------------------------------------------------------------
+
+// OperationTimelineStep records one verified phase of a Raft operation.
+type OperationTimelineStep struct {
+	Step        int       `json:"step"`
+	Stage       string    `json:"stage"`
+	Description string    `json:"description"`
+	Timestamp   time.Time `json:"timestamp"`
+	NodeID      string    `json:"node_id,omitempty"`
+	LogIndex    uint64    `json:"log_index,omitempty"`
+	Term        uint64    `json:"term,omitempty"`
+	Details     string    `json:"details,omitempty"`
+}
+
+// OperationTrace represents the complete, real lifecycle of a replicated Raft write.
+type OperationTrace struct {
+	ID         string                  `json:"id"`
+	Key        string                  `json:"key,omitempty"`
+	Op         string                  `json:"op,omitempty"`
+	Term       uint64                  `json:"term"`
+	LogIndex   uint64                  `json:"log_index"`
+	LeaderID   string                  `json:"leader_id"`
+	StartTime  time.Time               `json:"start_time"`
+	EndTime    time.Time               `json:"end_time"`
+	DurationMS float64                 `json:"duration_ms"`
+	Steps      []OperationTimelineStep `json:"steps"`
+	Success    bool                    `json:"success"`
+	Error      string                  `json:"error,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
 // Read Index Request
 // ---------------------------------------------------------------------------
 

@@ -71,7 +71,7 @@ func (rn *RaftNode) startElection() {
 				return
 			}
 
-			reply, err := rn.transport.SendRequestVote(addr, args)
+			reply, err := rn.sendRequestVote(addr, args)
 			if err != nil {
 				rn.logger.Debugf("RequestVote to %s failed: %v", pid, err)
 				atomic.AddInt32(&votesTotal, 1)

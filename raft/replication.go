@@ -1,6 +1,7 @@
 package raft
 
 import (
+	"fmt"
 	"sort"
 )
 
@@ -77,10 +78,16 @@ func (rn *RaftNode) replicateTo(peerID string) {
 		return
 	}
 
+	if len(args.Entries) > 0 {
+		for _, e := range args.Entries {
+			rn.AddTraceStep(e.Index, "REPLICATING_TO_FOLLOWERS", fmt.Sprintf("Replicating entry #%d to follower %s", e.Index, peerID), fmt.Sprintf("Peer %s (%s)", peerID, peerAddr))
+		}
+	}
+
 	rn.mu.Unlock()
 
 	// Send the RPC
-	reply, err := rn.transport.SendAppendEntries(peerAddr, args)
+	reply, err := rn.sendAppendEntries(peerAddr, args)
 	if err != nil {
 		rn.logger.Debugf("AppendEntries to %s failed: %v", peerID, err)
 		return
@@ -113,6 +120,10 @@ func (rn *RaftNode) replicateTo(peerID string) {
 			}
 			rn.logger.Debugf("replicated to %s | nextIndex=%d matchIndex=%d",
 				peerID, rn.nextIndex[peerID], rn.matchIndex[peerID])
+
+			for _, e := range args.Entries {
+				rn.AddTraceStep(e.Index, "REPLICATED_TO_FOLLOWER", fmt.Sprintf("Follower %s successfully acknowledged entry #%d", peerID, e.Index), fmt.Sprintf("Follower matchIndex now %d", rn.matchIndex[peerID]))
+			}
 		}
 
 		// Check if we can advance commitIndex
@@ -238,6 +249,10 @@ func (rn *RaftNode) advanceCommitIndex() {
 		term, ok := rn.getLogTerm(newCommitIndex)
 		if ok && term == rn.currentTerm {
 			rn.logger.Infof("advancing commitIndex %d → %d", rn.commitIndex, newCommitIndex)
+			for idx := rn.commitIndex + 1; idx <= newCommitIndex; idx++ {
+				rn.AddTraceStep(idx, "MAJORITY_ACKNOWLEDGED", "Majority acknowledgement reached across quorum", fmt.Sprintf("Replicated to %d/%d nodes", len(matchIndexes)-quorumIdx, len(rn.config.Servers)))
+				rn.AddTraceStep(idx, "ENTRY_COMMITTED", fmt.Sprintf("Log entry #%d officially committed by leader", idx), fmt.Sprintf("Leader commitIndex advanced to %d in term %d", idx, rn.currentTerm))
+			}
 			rn.commitIndex = newCommitIndex
 		}
 	}
@@ -279,7 +294,7 @@ func (rn *RaftNode) sendInstallSnapshot(peerID, peerAddr string) {
 
 	rn.logger.Infof("sending InstallSnapshot to %s | lastIndex=%d", peerID, lastIdx)
 
-	reply, err := rn.transport.SendInstallSnapshot(peerAddr, args)
+	reply, err := rn.sendSnapshotRPC(peerAddr, args)
 	if err != nil {
 		rn.logger.Errorf("InstallSnapshot to %s failed: %v", peerID, err)
 		return

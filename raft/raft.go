@@ -43,6 +43,11 @@ type RaftNode struct {
 	currentTerm uint64     // Latest term server has seen (monotonically increasing)
 	votedFor    string     // CandidateID that received vote in current term (or None)
 	log         []LogEntry // Log entries; first index is 1
+	leaderChanges uint64
+	rpcCount      uint64
+	rpcFailures   uint64
+	electionStart time.Time
+	electionNS    uint64
 
 	// ---------- Volatile State (on all servers) ----------
 
@@ -84,6 +89,34 @@ type RaftNode struct {
 	stopCh   chan struct{} // Closed to signal shutdown
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+
+	// ---------- Operation Timeline Tracing ----------
+	traceMu      sync.RWMutex
+	recentTraces []OperationTrace
+	activeTraces map[uint64]*OperationTrace
+}
+
+// Status is a point-in-time, local observation of a node. It intentionally
+// does not infer remote-node health: callers should query each node when they
+// need a cluster-wide view.
+type Status struct {
+	ID            string            `json:"id"`
+	State         string            `json:"state"`
+	Term          uint64            `json:"term"`
+	LeaderID      string            `json:"leader_id"`
+	CommitIndex   uint64            `json:"commit_index"`
+	LastApplied   uint64            `json:"last_applied"`
+	LogLength     int               `json:"log_length"`
+	SnapshotIndex uint64            `json:"snapshot_index"`
+	MatchIndex    map[string]uint64 `json:"match_index,omitempty"`
+}
+
+// Metrics is a point-in-time view of local Raft counters.
+type Metrics struct {
+	LeaderChanges    uint64
+	RPCCount         uint64
+	RPCFailures      uint64
+	ElectionDuration time.Duration
 }
 
 // NewRaftNode creates a new Raft node.
@@ -115,6 +148,8 @@ func NewRaftNode(id string, config *ClusterConfig, transport Transport, storage 
 		transport:    transport,
 		storage:      storage,
 		stopCh:       make(chan struct{}),
+		recentTraces: make([]OperationTrace, 0, 50),
+		activeTraces: make(map[uint64]*OperationTrace),
 	}
 	return rn
 }
@@ -200,6 +235,43 @@ func (rn *RaftNode) Config() *ClusterConfig {
 	rn.mu.Lock()
 	defer rn.mu.Unlock()
 	return rn.config.Clone()
+}
+
+// Status returns a safe copy of the local Raft progress. match_index is
+// populated only by leaders, where it represents acknowledgements actually
+// received from each follower.
+func (rn *RaftNode) Status() Status {
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+	status := Status{
+		ID:            rn.id,
+		State:         rn.state.String(),
+		Term:          rn.currentTerm,
+		LeaderID:      rn.leaderID,
+		CommitIndex:   rn.commitIndex,
+		LastApplied:   rn.lastApplied,
+		LogLength:     len(rn.log),
+		SnapshotIndex: rn.lastSnapshotIndex,
+	}
+	if rn.state == Leader {
+		status.MatchIndex = make(map[string]uint64, len(rn.matchIndex))
+		for id, index := range rn.matchIndex {
+			status.MatchIndex[id] = index
+		}
+	}
+	return status
+}
+
+// Metrics returns local counters used by the control plane.
+func (rn *RaftNode) Metrics() Metrics {
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+	return Metrics{
+		LeaderChanges:    rn.leaderChanges,
+		RPCCount:         rn.rpcCount,
+		RPCFailures:      rn.rpcFailures,
+		ElectionDuration: time.Duration(rn.electionNS),
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -376,12 +448,29 @@ func (rn *RaftNode) handleProposal(prop Proposal) {
 	}
 	rn.log = append(rn.log, entry)
 
+	// Extract command metadata if possible for human-readable tracing
+	var cmdMeta struct {
+		Op  string `json:"op"`
+		Key string `json:"key"`
+	}
+	_ = json.Unmarshal(prop.Command, &cmdMeta)
+	if cmdMeta.Op == "" {
+		cmdMeta.Op = "COMMAND"
+	}
+
+	rn.StartTrace(entry.Index, cmdMeta.Key, cmdMeta.Op)
+	rn.AddTraceStep(entry.Index, "REQUEST_RECEIVED", "Request received by API server", fmt.Sprintf("Operation %s for key %s", cmdMeta.Op, cmdMeta.Key))
+	rn.AddTraceStep(entry.Index, "ROUTED_TO_LEADER", fmt.Sprintf("Routed to leader %s for term %d", rn.id, rn.currentTerm), fmt.Sprintf("Node %s validated as leader", rn.id))
+
 	// Persist to WAL
 	if err := rn.storage.AppendLogEntries([]LogEntry{entry}); err != nil {
 		rn.logger.Errorf("WAL write failed: %v", err)
+		rn.FinishTrace(entry.Index, false, err.Error())
 		prop.ResultCh <- PropResult{Err: err}
 		return
 	}
+
+	rn.AddTraceStep(entry.Index, "LOG_ENTRY_APPENDED", fmt.Sprintf("Log entry #%d appended and flushed to WAL", entry.Index), fmt.Sprintf("Term %d, %d bytes", rn.currentTerm, len(entry.Command)))
 
 	// Register notification channel for when this entry is committed
 	rn.commitNotify[entry.Index] = prop.ResultCh
@@ -484,6 +573,7 @@ func (rn *RaftNode) MarkApplied(index uint64, term uint64) {
 		return
 	}
 	rn.lastApplied = index
+	rn.AddTraceStep(index, "STATE_MACHINE_APPLIED", fmt.Sprintf("Committed entry #%d applied to state machine", index), fmt.Sprintf("Term %d", term))
 	if ch, ok := rn.commitNotify[index]; ok {
 		ch <- PropResult{Index: index, Term: term}
 		delete(rn.commitNotify, index)
@@ -534,7 +624,7 @@ func (rn *RaftNode) readIndexLoop() {
 					}
 					// Send heartbeat (no entries)
 					args.Entries = nil
-					reply, err := rn.transport.SendAppendEntries(addr, args)
+					reply, err := rn.sendAppendEntries(addr, args)
 					if err != nil {
 						ackCh <- false
 						return
@@ -614,6 +704,7 @@ func (rn *RaftNode) becomeCandidate() {
 	rn.currentTerm++
 	rn.votedFor = rn.id // Vote for self
 	rn.leaderID = None
+	rn.electionStart = time.Now()
 
 	rn.logger.Infof("becoming candidate | term=%d", rn.currentTerm)
 
@@ -631,6 +722,10 @@ func (rn *RaftNode) becomeLeader() {
 	rn.logger.Infof("becoming LEADER | term=%d", rn.currentTerm)
 	rn.state = Leader
 	rn.leaderID = rn.id
+	rn.leaderChanges++
+	if !rn.electionStart.IsZero() {
+		rn.electionNS = uint64(time.Since(rn.electionStart))
+	}
 
 	// Initialize nextIndex and matchIndex for all peers
 	lastIdx := rn.lastLogIndex()
@@ -1177,4 +1272,89 @@ func (rn *RaftNode) ShouldSnapshot() bool {
 	rn.mu.Lock()
 	defer rn.mu.Unlock()
 	return uint64(len(rn.log)) > SnapshotThreshold
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry & Raft Operation Timeline Implementation
+// ---------------------------------------------------------------------------
+
+// StartTrace starts tracking a new client proposal lifecycle.
+func (rn *RaftNode) StartTrace(logIndex uint64, key string, op string) *OperationTrace {
+	rn.traceMu.Lock()
+	defer rn.traceMu.Unlock()
+
+	now := time.Now().UTC()
+	traceID := fmt.Sprintf("trace-%d-%d", rn.currentTerm, logIndex)
+	trace := &OperationTrace{
+		ID:        traceID,
+		Key:       key,
+		Op:        op,
+		Term:      rn.currentTerm,
+		LogIndex:  logIndex,
+		LeaderID:  rn.id,
+		StartTime: now,
+		Steps:     make([]OperationTimelineStep, 0, 10),
+		Success:   true,
+	}
+
+	rn.activeTraces[logIndex] = trace
+	return trace
+}
+
+// AddTraceStep records a verified milestone in the Raft operation pipeline.
+func (rn *RaftNode) AddTraceStep(logIndex uint64, stage string, desc string, details string) {
+	rn.traceMu.Lock()
+	defer rn.traceMu.Unlock()
+
+	trace, ok := rn.activeTraces[logIndex]
+	if !ok {
+		return
+	}
+
+	stepNum := len(trace.Steps) + 1
+	step := OperationTimelineStep{
+		Step:        stepNum,
+		Stage:       stage,
+		Description: desc,
+		Timestamp:   time.Now().UTC(),
+		NodeID:      rn.id,
+		LogIndex:    logIndex,
+		Term:        trace.Term,
+		Details:     details,
+	}
+	trace.Steps = append(trace.Steps, step)
+}
+
+// FinishTrace finalizes an active operation trace and moves it to recent history.
+func (rn *RaftNode) FinishTrace(logIndex uint64, success bool, errStr string) {
+	rn.traceMu.Lock()
+	defer rn.traceMu.Unlock()
+
+	trace, ok := rn.activeTraces[logIndex]
+	if !ok {
+		return
+	}
+
+	trace.EndTime = time.Now().UTC()
+	trace.DurationMS = float64(trace.EndTime.Sub(trace.StartTime).Microseconds()) / 1000.0
+	trace.Success = success
+	trace.Error = errStr
+
+	delete(rn.activeTraces, logIndex)
+
+	// Keep most recent 50 traces
+	rn.recentTraces = append([]OperationTrace{*trace}, rn.recentTraces...)
+	if len(rn.recentTraces) > 50 {
+		rn.recentTraces = rn.recentTraces[:50]
+	}
+}
+
+// GetOperationTraces returns the recent completed operation traces.
+func (rn *RaftNode) GetOperationTraces() []OperationTrace {
+	rn.traceMu.RLock()
+	defer rn.traceMu.RUnlock()
+
+	res := make([]OperationTrace, len(rn.recentTraces))
+	copy(res, rn.recentTraces)
+	return res
 }

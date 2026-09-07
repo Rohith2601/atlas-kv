@@ -14,6 +14,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/rohith/atlas-kv/raft"
@@ -33,22 +34,100 @@ const dialTimeout = 500 * time.Millisecond
 // TCP Transport (Client Side - sends RPCs to peers)
 // ---------------------------------------------------------------------------
 
-// TCPTransport implements raft.Transport using TCP connections.
+// TCPTransport implements raft.Transport using TCP connections with optional fault injection.
 type TCPTransport struct {
+	faultMu      sync.RWMutex
+	blockedPeers map[string]bool
+	baseLatency  time.Duration
+	dropRate     float64
+	paused       bool
 }
 
 // NewTCPTransport creates a new TCP transport.
 func NewTCPTransport() *TCPTransport {
-	return &TCPTransport{}
+	return &TCPTransport{
+		blockedPeers: make(map[string]bool),
+	}
 }
 
-// getConn opens a dedicated connection for one RPC.
-//
-// Raft sends heartbeats, replication, and ReadIndex probes concurrently. A
-// shared net.Conn would let those goroutines interleave bytes and corrupt the
-// gob stream. Keeping an RPC connection short-lived makes each request/response
-// exchange independent and preserves the transport's concurrency contract.
+// SetPaused enables or disables simulated node shutdown for outbound RPCs.
+func (t *TCPTransport) SetPaused(paused bool) {
+	t.faultMu.Lock()
+	defer t.faultMu.Unlock()
+	t.paused = paused
+}
+
+// IsPaused returns whether the transport is paused.
+func (t *TCPTransport) IsPaused() bool {
+	t.faultMu.RLock()
+	defer t.faultMu.RUnlock()
+	return t.paused
+}
+
+// SetPartition configures a set of blocked peer addresses.
+func (t *TCPTransport) SetPartition(blocked []string) {
+	t.faultMu.Lock()
+	defer t.faultMu.Unlock()
+	t.blockedPeers = make(map[string]bool, len(blocked))
+	for _, addr := range blocked {
+		t.blockedPeers[addr] = true
+	}
+}
+
+// ClearPartitions removes all active partition blocks.
+func (t *TCPTransport) ClearPartitions() {
+	t.faultMu.Lock()
+	defer t.faultMu.Unlock()
+	t.blockedPeers = make(map[string]bool)
+}
+
+// SetLatency sets an artificial network delay for all RPCs.
+func (t *TCPTransport) SetLatency(d time.Duration) {
+	t.faultMu.Lock()
+	defer t.faultMu.Unlock()
+	t.baseLatency = d
+}
+
+// SetDropRate sets a packet drop probability between 0.0 and 1.0.
+func (t *TCPTransport) SetDropRate(rate float64) {
+	t.faultMu.Lock()
+	defer t.faultMu.Unlock()
+	t.dropRate = rate
+}
+
+// GetFaultStatus returns current fault parameters.
+func (t *TCPTransport) GetFaultStatus() (bool, time.Duration, float64, []string) {
+	t.faultMu.RLock()
+	defer t.faultMu.RUnlock()
+	blocked := make([]string, 0, len(t.blockedPeers))
+	for p := range t.blockedPeers {
+		blocked = append(blocked, p)
+	}
+	return t.paused, t.baseLatency, t.dropRate, blocked
+}
+
+// getConn opens a dedicated connection for one RPC with fault checks.
 func (t *TCPTransport) getConn(addr string) (net.Conn, error) {
+	t.faultMu.RLock()
+	paused := t.paused
+	isBlocked := t.blockedPeers[addr]
+	latency := t.baseLatency
+	dropRate := t.dropRate
+	t.faultMu.RUnlock()
+
+	if paused {
+		return nil, fmt.Errorf("node is paused (simulated crash)")
+	}
+	if isBlocked {
+		return nil, fmt.Errorf("network partition: destination %s unreachable", addr)
+	}
+	if dropRate > 0 && (float64(time.Now().UnixNano()%1000)/1000.0) < dropRate {
+		return nil, fmt.Errorf("simulated packet drop to %s", addr)
+	}
+	if latency > 0 {
+		time.Sleep(latency)
+	}
+
 	conn, err := net.DialTimeout("tcp", addr, dialTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)

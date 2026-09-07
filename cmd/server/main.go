@@ -77,6 +77,7 @@ func main() {
 
 	// 6. Initialize HTTP API Server
 	httpServer := kv.NewHTTPServer(*nodeID, *httpAddr, raftNode, sm)
+	httpServer.SetSimulator(tcpTransport, rpcServer)
 	if err := httpServer.Start(); err != nil {
 		logger.Errorf("Failed to start HTTP server on %s: %v", *httpAddr, err)
 		os.Exit(1)

@@ -4,6 +4,14 @@ AtlasKV is a fault-tolerant, Raft-backed distributed key-value store built in Go
 
 It is designed as a portfolio-quality systems project: the code exposes the important distributed-systems mechanics instead of hiding them behind a managed database.
 
+## Atlas Control and AtlasMart
+
+Each AtlasKV node serves **Atlas Control** at its HTTP address (for example, `http://localhost:8001/`). It is a dependency-free operations dashboard backed by the node's real REST, watch, and Raft-status APIs. It shows live cluster observations, configuration, feature flags, an audit projection of committed state-machine changes, and a Raft operation timeline.
+
+The dashboard also includes **AtlasMart**, a small storefront demonstration. Checkout mode, payment maintenance, payment timeout, free-shipping threshold, recommendations, and Express Payment are read from AtlasKV. Changes propagate via the existing SSE watch stream; the UI does not poll configuration to imitate live updates.
+
+The dashboard does not simulate consensus. A configuration write is sent to the AtlasKV leader, appended and replicated by the Raft engine, acknowledged only after commit, applied to the state machine, and then emitted through the watch API. The timeline describes this committed result and its real term/index.
+
 ## What it does
 
 - Elects a leader and replicates writes with Raft.
@@ -98,6 +106,18 @@ docker compose up --build
 
 The HTTP endpoints are exposed at `localhost:8001`, `localhost:8002`, and `localhost:8003`. Stop the cluster with `Ctrl+C`; use `docker compose down -v` only when you intentionally want to remove the persisted Docker volumes.
 
+Open `http://localhost:8001/` after a leader is elected. If node1 is a follower, open the leader's address shown by the cluster page (`8002` or `8003`).
+
+### Atlas Control demo walkthrough
+
+1. Run `docker compose up --build` and open the elected leader's dashboard.
+2. In **Configuration**, write `checkout/new_ui = true`, `payments/maintenance_mode = false`, `payments/payment_timeout = 2`, and `checkout/free_shipping_threshold = 75`.
+3. In **Feature flags**, create `express_payment` with `enabled = true` and `recommendations` with `enabled = true`.
+4. Open **AtlasMart** in the sidebar. Express Payment and recommendations appear without a page refresh as the SSE watch observes committed changes.
+5. Open **Raft operations** and **Audit log** to inspect the term and committed log index for each state-machine update.
+
+For failure testing, use the deterministic development harness in `simulator/`. It can kill/restart simulated nodes and inject partitions, delay, drops, duplication, and reordering against the real AtlasKV Raft implementation. The dashboard intentionally does not expose host/Docker process-kill buttons: an application container has no safe, portable authority to terminate sibling containers, and pretending otherwise would be a fake failure control.
+
 ## HTTP API
 
 All mutation requests must reach the leader. A follower responds with a redirect to the known leader.
@@ -156,6 +176,18 @@ curl.exe http://localhost:8001/metrics
 ```
 
 The endpoint exports Prometheus-compatible plaintext counters and gauges for local observability.
+
+### Product APIs
+
+The original REST endpoints remain available. Atlas Control additionally uses the following aliases:
+
+- `GET /api/cluster` — aggregate, independently fetched status for configured nodes; unreachable nodes are reported as `DOWN`.
+- `GET|PUT|DELETE /api/config/{key}` and `GET /api/config?prefix=` — configuration backed by AtlasKV.
+- `GET|PUT|DELETE /api/features/{name}` and `GET /api/features` — replicated feature flags.
+- `GET /api/audit` — bounded local audit projection sourced from committed watch events.
+- `GET /api/watch?prefix=` — SSE stream of committed changes.
+
+`/api/audit` is intentionally not a durable source of truth. The replicated KV/WAL/snapshot path is the source of truth; audit records are rebuilt for the lifetime of the running node.
 
 ## Go client
 
@@ -231,4 +263,3 @@ Built a distributed configuration and feature-flag platform in Go using Raft con
 ## License
 
 MIT
-

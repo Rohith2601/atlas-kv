@@ -21,6 +21,8 @@ type RPCServer struct {
 	logger   *raft.Logger
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
+	faultMu  sync.RWMutex
+	paused   bool
 }
 
 // NewRPCServer creates a new RPC server that dispatches incoming RPCs
@@ -31,6 +33,20 @@ func NewRPCServer(node *raft.RaftNode, logger *raft.Logger) *RPCServer {
 		logger: logger,
 		stopCh: make(chan struct{}),
 	}
+}
+
+// SetPaused toggles incoming RPC handling (simulating a crashed or paused node).
+func (s *RPCServer) SetPaused(paused bool) {
+	s.faultMu.Lock()
+	defer s.faultMu.Unlock()
+	s.paused = paused
+}
+
+// IsPaused returns true if the server is currently paused.
+func (s *RPCServer) IsPaused() bool {
+	s.faultMu.RLock()
+	defer s.faultMu.RUnlock()
+	return s.paused
 }
 
 // Start begins listening for incoming TCP connections on the given address.
@@ -96,11 +112,19 @@ func (s *RPCServer) handleConnection(conn net.Conn) {
 	defer s.wg.Done()
 	defer conn.Close()
 
+	if s.IsPaused() {
+		return
+	}
+
 	for {
 		select {
 		case <-s.stopCh:
 			return
 		default:
+		}
+
+		if s.IsPaused() {
+			return
 		}
 
 		// Read RPC type (1 byte)

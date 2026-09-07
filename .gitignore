@@ -11,3 +11,6 @@ coverage.out
 .DS_Store
 Thumbs.db
 
+# Node / dashboard dependencies (never commit node_modules)
+dashboard/node_modules/
+
