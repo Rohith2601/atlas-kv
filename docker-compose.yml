@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  node1:
+    build: .
+    container_name: atlaskv-node1
+    command: >
+      -id node1
+      -addr node1:9001
+      -http 0.0.0.0:8001
+      -peers node1=node1:9001,node2=node2:9002,node3=node3:9003
+      -data /data/node1
+    ports:
+      - "8001:8001"
+      - "9001:9001"
+    volumes:
+      - node1-data:/data/node1
+    networks:
+      - atlaskv-net
+    restart: unless-stopped
+
+  node2:
+    build: .
+    container_name: atlaskv-node2
+    command: >
+      -id node2
+      -addr node2:9002
+      -http 0.0.0.0:8002
+      -peers node1=node1:9001,node2=node2:9002,node3=node3:9003
+      -data /data/node2
+    ports:
+      - "8002:8002"
+      - "9002:9002"
+    volumes:
+      - node2-data:/data/node2
+    networks:
+      - atlaskv-net
+    restart: unless-stopped
+
+  node3:
+    build: .
+    container_name: atlaskv-node3
+    command: >
+      -id node3
+      -addr node3:9003
+      -http 0.0.0.0:8003
+      -peers node1=node1:9001,node2=node2:9002,node3=node3:9003
+      -data /data/node3
+    ports:
+      - "8003:8003"
+      - "9003:9003"
+    volumes:
+      - node3-data:/data/node3
+    networks:
+      - atlaskv-net
+    restart: unless-stopped
+
+volumes:
+  node1-data:
+  node2-data:
+  node3-data:
+
+networks:
+  atlaskv-net:
+    driver: bridge
