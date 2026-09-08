@@ -146,7 +146,12 @@ func (s *RPCServer) handleConnection(conn net.Conn) {
 		case RPCInstallSnapshot:
 			s.handleInstallSnapshot(conn)
 		default:
-			s.logger.Warnf("unknown RPC type: 0x%02x", rpcType)
+			// If an external HTTP scanner or port prober connects, do not spam warnings
+			if rpcType == 'G' || rpcType == 'H' || rpcType == 'P' || rpcType == 'O' || rpcType == 'C' {
+				s.logger.Debugf("non-Raft probe on RPC port: 0x%02x", rpcType)
+			} else {
+				s.logger.Warnf("unknown RPC type: 0x%02x", rpcType)
+			}
 			return
 		}
 	}

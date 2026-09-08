@@ -22,7 +22,7 @@ COPY --from=builder /bin/atlaskv-client /usr/local/bin/
 COPY deploy/start.sh /usr/local/bin/start.sh
 RUN chmod +x /usr/local/bin/start.sh
 
-# HTTP ports (8001 for node1 dashboard, 8002 for node2/3) + Raft RPC
-EXPOSE 8001 8002 9001
+# HTTP web port for container hosts (Render, Cloud Run, local)
+EXPOSE 8001 10000
 
 ENTRYPOINT ["/usr/local/bin/start.sh"]
