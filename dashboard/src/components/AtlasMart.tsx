@@ -58,7 +58,9 @@ const CATALOG: Product[] = [
   },
 ];
 
-export const AtlasMart: React.FC<AtlasMartProps> = ({ configs, flags, lastRevision }) => {
+export const AtlasMart: React.FC<AtlasMartProps> = ({ configs = {}, flags = [], lastRevision = 0 }) => {
+  const safeConfigs = configs || {};
+  const safeFlags = Array.isArray(flags) ? flags : [];
   const [cart, setCart] = useState<CartItem[]>([
     { product: CATALOG[0], quantity: 1 },
   ]);
@@ -68,12 +70,12 @@ export const AtlasMart: React.FC<AtlasMartProps> = ({ configs, flags, lastRevisi
   const [orderConfirmed, setOrderConfirmed] = useState<any | null>(null);
 
   // Replicated configuration values from AtlasKV
-  const maintenanceMode = configs['payments/maintenance_mode'] === 'true';
-  const newCheckoutUI = configs['checkout/new_ui'] === 'true';
-  const paymentTimeoutSec = parseInt(configs['payments/payment_timeout'] || '2', 10);
-  const freeShippingThreshold = parseFloat(configs['checkout/free_shipping_threshold'] || '100');
-  const recommendationsEnabled = configs['recommendations/enabled'] !== 'false' && flags.some((f) => f.key === 'recommendations' ? f.enabled : true);
-  const expressPaymentEnabled = flags.find((f) => f.key === 'express_payment')?.enabled ?? false;
+  const maintenanceMode = safeConfigs['payments/maintenance_mode'] === 'true';
+  const newCheckoutUI = safeConfigs['checkout/new_ui'] === 'true';
+  const paymentTimeoutSec = parseInt(safeConfigs['payments/payment_timeout'] || '2', 10);
+  const freeShippingThreshold = parseFloat(safeConfigs['checkout/free_shipping_threshold'] || '100');
+  const recommendationsEnabled = safeConfigs['recommendations/enabled'] !== 'false' && safeFlags.some((f) => f && f.key === 'recommendations' ? f.enabled : true);
+  const expressPaymentEnabled = safeFlags.find((f) => f && f.key === 'express_payment')?.enabled ?? false;
 
   const subtotal = cart.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
   const isFreeShipping = subtotal >= freeShippingThreshold;

@@ -6,14 +6,16 @@ interface AuditLogProps {
   onRefresh: () => void;
 }
 
-export const AuditLog: React.FC<AuditLogProps> = ({ audit, onRefresh }) => {
+export const AuditLog: React.FC<AuditLogProps> = ({ audit = [], onRefresh }) => {
   const [filter, setFilter] = useState('');
+  const safeAudit = Array.isArray(audit) ? audit : [];
 
-  const filteredRecords = audit.filter(
+  const filteredRecords = safeAudit.filter(
     (r) =>
-      r.key.toLowerCase().includes(filter.toLowerCase()) ||
-      r.operation.toLowerCase().includes(filter.toLowerCase()) ||
-      r.leader.toLowerCase().includes(filter.toLowerCase())
+      r &&
+      ((r.key || '').toLowerCase().includes(filter.toLowerCase()) ||
+      (r.operation || '').toLowerCase().includes(filter.toLowerCase()) ||
+      (r.leader || '').toLowerCase().includes(filter.toLowerCase()))
   );
 
   return (

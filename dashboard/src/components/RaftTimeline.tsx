@@ -6,12 +6,13 @@ interface RaftTimelineProps {
   onRefresh: () => void;
 }
 
-export const RaftTimeline: React.FC<RaftTimelineProps> = ({ operations, onRefresh }) => {
+export const RaftTimeline: React.FC<RaftTimelineProps> = ({ operations = [], onRefresh }) => {
+  const safeOps = Array.isArray(operations) ? operations : [];
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(
-    operations[0]?.id || null
+    safeOps[0]?.id || null
   );
 
-  const selectedTrace = operations.find((t) => t.id === selectedTraceId) || operations[0];
+  const selectedTrace = safeOps.find((t) => t && t.id === selectedTraceId) || safeOps[0];
 
   return (
     <div>
@@ -27,7 +28,7 @@ export const RaftTimeline: React.FC<RaftTimelineProps> = ({ operations, onRefres
         </button>
       </div>
 
-      {operations.length === 0 ? (
+      {safeOps.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
           <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
             No Replicated Writes Logged Yet
@@ -41,11 +42,11 @@ export const RaftTimeline: React.FC<RaftTimelineProps> = ({ operations, onRefres
           {/* Operations List */}
           <div className="card">
             <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px' }}>
-              Recent Proposals ({operations.length})
+              Recent Proposals ({safeOps.length})
             </h3>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '560px', overflowY: 'auto' }}>
-              {operations.map((trace) => {
+              {safeOps.map((trace) => {
                 const isSelected = trace.id === (selectedTrace?.id);
                 return (
                   <div

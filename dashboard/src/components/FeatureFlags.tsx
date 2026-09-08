@@ -15,7 +15,7 @@ const DEFAULT_DEMO_FLAGS = [
 ];
 
 export const FeatureFlags: React.FC<FeatureFlagsProps> = ({
-  flags,
+  flags = [],
   onRefresh,
   onWriteOccurred,
 }) => {
@@ -27,13 +27,14 @@ export const FeatureFlags: React.FC<FeatureFlagsProps> = ({
   const [notification, setNotification] = useState<string | null>(null);
 
   // Combine fetched flags with default demo flags if missing
-  const mergedFlags: FeatureFlag[] = [...flags];
+  const safeFlags = Array.isArray(flags) ? flags : [];
+  const mergedFlags: FeatureFlag[] = [...safeFlags];
   DEFAULT_DEMO_FLAGS.forEach((df) => {
-    if (!mergedFlags.some((f) => f.key === df.key)) {
+    if (!mergedFlags.some((f) => f && f.key === df.key)) {
       mergedFlags.push({ ...df });
     }
   });
-  mergedFlags.sort((a, b) => a.key.localeCompare(b.key));
+  mergedFlags.sort((a, b) => (a.key || '').localeCompare(b.key || ''));
 
   const handleToggle = async (flag: FeatureFlag) => {
     setLoadingKey(flag.key);

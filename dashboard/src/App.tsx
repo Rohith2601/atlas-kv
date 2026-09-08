@@ -44,12 +44,13 @@ export const App: React.FC = () => {
         fetchAudit(),
         fetchOperations(),
       ]);
-      setConfigs(cfg);
-      setFlags(flg);
-      setAudit(aud);
-      setOperations(ops);
-      if (ops.length > 0 && ops[0].log_index) {
-        setLastRevision(ops[0].log_index);
+      setConfigs(cfg || {});
+      setFlags(Array.isArray(flg) ? flg : []);
+      setAudit(Array.isArray(aud) ? aud : []);
+      const safeOps = Array.isArray(ops) ? ops : [];
+      setOperations(safeOps);
+      if (safeOps.length > 0 && safeOps[0]?.log_index) {
+        setLastRevision(safeOps[0].log_index);
       }
     } catch {}
   }, []);

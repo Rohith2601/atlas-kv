@@ -5,14 +5,19 @@ const API_BASE = '/api';
 export async function fetchCluster(): Promise<ClusterResponse> {
   const res = await fetch(`${API_BASE}/cluster`);
   if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch cluster`);
-  return res.json();
+  const data = await res.json();
+  return {
+    nodes: Array.isArray(data?.nodes) ? data.nodes : [],
+    leader_id: data?.leader_id || '',
+    updated_at: data?.updated_at || '',
+  };
 }
 
 export async function fetchConfig(prefix = ''): Promise<Record<string, string>> {
   const res = await fetch(`${API_BASE}/config?prefix=${encodeURIComponent(prefix)}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch config`);
   const data = await res.json();
-  return data.values || {};
+  return (data && typeof data.values === 'object' && data.values !== null) ? data.values : {};
 }
 
 export async function putConfig(key: string, value: string, ttlSeconds?: number): Promise<any> {
@@ -44,7 +49,8 @@ export async function deleteConfig(key: string): Promise<any> {
 export async function fetchFlags(): Promise<FeatureFlag[]> {
   const res = await fetch(`${API_BASE}/features`);
   if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch flags`);
-  return res.json();
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
 }
 
 export async function putFlag(flag: { key: string; enabled: boolean; rollout_percentage?: number; description?: string }): Promise<FeatureFlag> {
@@ -67,13 +73,15 @@ export async function putFlag(flag: { key: string; enabled: boolean; rollout_per
 export async function fetchAudit(): Promise<AuditRecord[]> {
   const res = await fetch(`${API_BASE}/audit`);
   if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch audit`);
-  return res.json();
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
 }
 
 export async function fetchOperations(): Promise<OperationTrace[]> {
   const res = await fetch(`${API_BASE}/raft/operations`);
   if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch operations`);
-  return res.json();
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
 }
 
 export async function fetchSimulatorStatus(): Promise<SimulatorStatus> {

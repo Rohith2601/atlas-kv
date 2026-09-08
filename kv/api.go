@@ -771,6 +771,9 @@ func (s *HTTPServer) handleAudit(w http.ResponseWriter, r *http.Request) {
 	s.auditMu.RLock()
 	records := append([]AuditRecord(nil), s.audit...)
 	s.auditMu.RUnlock()
+	if records == nil {
+		records = []AuditRecord{}
+	}
 	// Present most recent operations first.
 	for left, right := 0, len(records)-1; left < right; left, right = left+1, right-1 {
 		records[left], records[right] = records[right], records[left]
@@ -923,7 +926,11 @@ func (s *HTTPServer) handleRaftOperations(w http.ResponseWriter, r *http.Request
 		s.writeJSON(w, http.StatusMethodNotAllowed, KVResponse{Error: "method not allowed"})
 		return
 	}
-	s.writeJSON(w, http.StatusOK, s.node.GetOperationTraces())
+	traces := s.node.GetOperationTraces()
+	if traces == nil {
+		traces = []raft.OperationTrace{}
+	}
+	s.writeJSON(w, http.StatusOK, traces)
 }
 
 func (s *HTTPServer) handleWSCluster(w http.ResponseWriter, r *http.Request) {

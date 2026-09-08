@@ -16,11 +16,12 @@ interface FailurePlaygroundProps {
 }
 
 export const FailurePlayground: React.FC<FailurePlaygroundProps> = ({
-  nodes,
-  leaderId,
+  nodes = [],
+  leaderId = '',
   onRefresh,
 }) => {
-  const [selectedNode, setSelectedNode] = useState(nodes[0]?.node_id || 'node1');
+  const safeNodes = Array.isArray(nodes) ? nodes : [];
+  const [selectedNode, setSelectedNode] = useState(safeNodes[0]?.node_id || 'node1');
   const [latencyInput, setLatencyInput] = useState(50);
   const [dropRateInput, setDropRateInput] = useState(0.2);
   const [loading, setLoading] = useState(false);
@@ -159,8 +160,8 @@ export const FailurePlayground: React.FC<FailurePlaygroundProps> = ({
       {/* Cluster State Quick View */}
       <div className="card" style={{ marginBottom: '24px' }}>
         <h3 style={{ fontSize: '15px', fontWeight: 700, marginBottom: '14px' }}>Cluster Node Controls</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(nodes.length, 3)}, 1fr)`, gap: '16px' }}>
-          {nodes.map((node) => {
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(safeNodes.length, 3)}, 1fr)`, gap: '16px' }}>
+          {safeNodes.map((node) => {
             const isDown = node.state === 'DOWN' || !node.healthy;
             const isLeader = node.state === 'Leader';
             return (

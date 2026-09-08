@@ -9,14 +9,16 @@ interface OverviewProps {
 }
 
 export const Overview: React.FC<OverviewProps> = ({
-  nodes,
-  leaderId,
-  keysCount,
-  audit,
+  nodes = [],
+  leaderId = '',
+  keysCount = 0,
+  audit = [],
 }) => {
-  const leader = nodes.find((n) => n.state === 'Leader');
-  const healthyCount = nodes.filter((n) => n.healthy && n.state !== 'DOWN').length;
-  const followerCount = nodes.filter((n) => n.state === 'Follower' && n.healthy).length;
+  const safeNodes = Array.isArray(nodes) ? nodes : [];
+  const safeAudit = Array.isArray(audit) ? audit : [];
+  const leader = safeNodes.find((n) => n && n.state === 'Leader');
+  const healthyCount = safeNodes.filter((n) => n && n.healthy && n.state !== 'DOWN').length;
+  const followerCount = safeNodes.filter((n) => n && n.state === 'Follower' && n.healthy).length;
 
   return (
     <div>
@@ -32,10 +34,10 @@ export const Overview: React.FC<OverviewProps> = ({
         <div className="card">
           <div className="metric-label">Cluster Health</div>
           <div className="metric-value">
-            <span style={{ color: healthyCount === nodes.length ? 'var(--emerald)' : 'var(--amber)' }}>
+            <span style={{ color: healthyCount === safeNodes.length ? 'var(--emerald)' : 'var(--amber)' }}>
               {healthyCount}
             </span>
-            <span style={{ fontSize: '18px', color: 'var(--text-muted)' }}>/ {nodes.length} nodes</span>
+            <span style={{ fontSize: '18px', color: 'var(--text-muted)' }}>/ {safeNodes.length} nodes</span>
           </div>
           <div className="metric-sub">{followerCount} healthy followers, {leader ? '1 active leader' : 'No leader'}</div>
         </div>
@@ -55,7 +57,7 @@ export const Overview: React.FC<OverviewProps> = ({
         <div className="card">
           <div className="metric-label">Consensus Term</div>
           <div className="metric-value mono">
-            {leader?.term ?? (nodes[0]?.term || 0)}
+            {leader?.term ?? (safeNodes[0]?.term || 0)}
           </div>
           <div className="metric-sub">Monotonic Raft term counter</div>
         </div>
@@ -89,19 +91,19 @@ export const Overview: React.FC<OverviewProps> = ({
       <div className="card" style={{ marginBottom: '24px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
           <h3 style={{ fontSize: '16px', fontWeight: 700 }}>Interactive Cluster Topology</h3>
-          <span className="badge badge-leader">Consensus Quorum: {Math.floor(nodes.length / 2) + 1} of {nodes.length}</span>
+          <span className="badge badge-leader">Consensus Quorum: {Math.floor(safeNodes.length / 2) + 1} of {safeNodes.length}</span>
         </div>
 
         <div style={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${Math.max(nodes.length, 3)}, 1fr)`,
+          gridTemplateColumns: `repeat(${Math.max(safeNodes.length, 3)}, 1fr)`,
           gap: '16px',
           padding: '24px 12px',
           background: 'rgba(8, 12, 20, 0.6)',
           borderRadius: '10px',
           border: '1px solid var(--border-subtle)',
         }}>
-          {nodes.map((node) => {
+          {safeNodes.map((node) => {
             const isLeader = node.state === 'Leader';
             const isDown = node.state === 'DOWN' || !node.healthy;
             const borderColor = isLeader
@@ -223,13 +225,13 @@ export const Overview: React.FC<OverviewProps> = ({
         {/* Recent Cluster Events */}
         <div className="card">
           <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px' }}>Recent Committed Raft Events</h3>
-          {audit.length === 0 ? (
+          {safeAudit.length === 0 ? (
             <div style={{ color: 'var(--text-muted)', fontSize: '13px', padding: '20px 0', textAlign: 'center' }}>
               No committed events yet. Write a configuration or flag to observe.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '340px', overflowY: 'auto' }}>
-              {audit.slice(0, 7).map((item, idx) => (
+              {safeAudit.slice(0, 7).map((item, idx) => (
                 <div
                   key={idx}
                   style={{

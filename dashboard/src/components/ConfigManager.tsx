@@ -18,7 +18,7 @@ const DEMO_PRESETS = [
 ];
 
 export const ConfigManager: React.FC<ConfigManagerProps> = ({
-  configs,
+  configs = {},
   onRefresh,
   onWriteOccurred,
 }) => {
@@ -30,9 +30,10 @@ export const ConfigManager: React.FC<ConfigManagerProps> = ({
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Filter out internal flag keys starting with flags/
-  const configEntries = Object.entries(configs)
+  const safeConfigs = (configs && typeof configs === 'object') ? configs : {};
+  const configEntries = Object.entries(safeConfigs)
     .filter(([k]) => !k.startsWith('flags/'))
-    .filter(([k, v]) => k.toLowerCase().includes(search.toLowerCase()) || v.toLowerCase().includes(search.toLowerCase()))
+    .filter(([k, v]) => k.toLowerCase().includes(search.toLowerCase()) || (v || '').toLowerCase().includes(search.toLowerCase()))
     .sort(([a], [b]) => a.localeCompare(b));
 
   const handleSave = async (e: React.FormEvent) => {
